@@ -211,6 +211,65 @@ export const routeNeedsTrustedUser = (
 export const prepareAuthorizationHeader = (data: any) =>
   `${data.token_type} ${data.access_token}`;
 
+const requestIntegrationToken = (sdk: IntegrationSdk) => {
+  if (!sdk.sdkConfig.clientSecret) {
+    throw new Error("clientSecret is required for integration SDK");
+  }
+
+  return sdk.auth.token<IntegrationTokenRequest>({
+    client_id: sdk.sdkConfig.clientId,
+    client_secret: sdk.sdkConfig.clientSecret,
+    grant_type: "client_credentials",
+    scope: "integ",
+  });
+};
+
+/**
+ * Client-credentials token for the SDK type: `public-read` for the
+ * Marketplace SDK, `integ` (with client secret) for the Integration SDK.
+ */
+const requestClientCredentialsToken = (sdk: SharetribeSdk | IntegrationSdk) => {
+  if (sdk instanceof IntegrationSdk) {
+    return requestIntegrationToken(sdk);
+  }
+  if (sdk instanceof SharetribeSdk) {
+    return sdk.auth.token<AnonymousTokenRequest>({
+      client_id: sdk.sdkConfig.clientId,
+      grant_type: "client_credentials",
+      scope: "public-read",
+    });
+  }
+  throw new Error("Invalid SDK instance");
+};
+
+/**
+ * Exchanges the refresh token for a new access token.
+ *
+ * Integration API tokens come from a client_credentials grant, so a rejected
+ * refresh (Sharetribe occasionally refuses it for the shared token) is not
+ * fatal: drop the stale token and fetch a fresh grant. User tokens of the
+ * Marketplace SDK can't be re-obtained without the user, so their refresh
+ * error is passed through unchanged.
+ */
+const refreshAccessToken = async (
+  sdk: SharetribeSdk | IntegrationSdk,
+  refreshToken: string
+): Promise<AxiosResponse<AuthToken>> => {
+  try {
+    return await sdk.auth.token<RefreshTokenRequest>({
+      client_id: sdk.sdkConfig.clientId,
+      grant_type: "refresh_token",
+      refresh_token: refreshToken,
+    });
+  } catch (refreshError) {
+    if (!(sdk instanceof IntegrationSdk)) {
+      throw refreshError;
+    }
+    await sdk.sdkConfig.tokenStore!.removeToken();
+    return requestIntegrationToken(sdk);
+  }
+};
+
 // Interceptor handlers
 export function handleResponseSuccess(sdk: SharetribeSdk | IntegrationSdk) {
   return async function onFulfilled(response: AxiosResponse): Promise<AxiosResponse> {
@@ -307,12 +366,8 @@ export async function handleResponseFailure(
         refreshManager.setRefreshing(true);
 
         try {
-          // Get a new token
-          const response = await sdk.auth.token<RefreshTokenRequest>({
-            client_id: sdk.sdkConfig.clientId,
-            grant_type: "refresh_token",
-            refresh_token: token.refresh_token,
-          });
+          // Get a new token (Integration SDK falls back to client_credentials)
+          const response = await refreshAccessToken(sdk, token.refresh_token);
 
           // Store the new token
           await sdk.sdkConfig.tokenStore.setToken(response.data);
@@ -344,15 +399,10 @@ export async function handleResponseFailure(
         return Promise.reject(createSharetribeApiError(error));
       }
 
-      // Token is a public-read token or does not exist
-      // We need to get a new public-read token
+      // Token is a client-credentials token without refresh token, or does
+      // not exist: get a new one (public-read, or integ for Integration SDK)
       if (token && !token.refresh_token || !token) {
-        // Get a new public-read token
-        const response = await sdk.auth.token<AnonymousTokenRequest>({
-          client_id: sdk.sdkConfig.clientId,
-          grant_type: "client_credentials",
-          scope: "public-read",
-        });
+        const response = await requestClientCredentialsToken(sdk);
 
         originalRequest.headers.Authorization = prepareAuthorizationHeader(
           response.data
@@ -426,27 +476,7 @@ export async function handleRequestSuccess(
       requestConfig.headers.Authorization =
         prepareAuthorizationHeader(authToken);
     } else {
-      let response: AxiosResponse<any>;
-      if (sdk instanceof SharetribeSdk) {
-        response = await sdk.auth.token<AnonymousTokenRequest>({
-          client_id: sdk.sdkConfig.clientId,
-          grant_type: "client_credentials",
-          scope: "public-read",
-        });
-      } else if (sdk instanceof IntegrationSdk) {
-        if (!sdk.sdkConfig.clientSecret) {
-          throw new Error("clientSecret is required for integration SDK");
-        }
-
-        response = await sdk.auth.token<IntegrationTokenRequest>({
-          client_id: sdk.sdkConfig.clientId,
-          client_secret: sdk.sdkConfig.clientSecret,
-          grant_type: "client_credentials",
-          scope: "integ",
-        });
-      } else {
-        throw new Error("Invalid SDK instance");
-      }
+      const response: AxiosResponse<any> = await requestClientCredentialsToken(sdk);
 
       // Re-check: a user token may have been stored while we were fetching
       const currentToken = await sdk.sdkConfig.tokenStore.getToken();

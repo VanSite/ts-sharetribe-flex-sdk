@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.2.1 (2026-11-30)
+
+Backport of the 4.2.3 fix to the 3.x line (axios HTTP layer).
+
+### Integration SDK recovers from a rejected token refresh
+
+When Sharetribe rejected the refresh of the Integration API token, the SDK
+rejected the request that triggered the refresh and every parallel request
+waiting for it with `401`. The Integration SDK now drops the stale token,
+requests a fresh `client_credentials` grant (`scope: integ`) and retries each
+waiting request exactly once. If the fresh grant fails too, or the retried
+request is rejected again, the error surfaces as before; there is no retry loop.
+
+A `401` with an Integration token that has no refresh token now also requests a
+new `integ` grant. Before, the SDK fetched a Marketplace `public-read` token there.
+
+The Marketplace SDK is unchanged: a rejected refresh of a user token still
+surfaces as an error, because a user token can't be re-obtained without the user.
+
 ## 3.2.0 (2026-08-17)
 
 ### Tree-shakeable builds & lightweight subpath exports 🌳

@@ -19,7 +19,7 @@ npm run analyze        # Analyze bundle size
 npm run clean          # Remove build output
 ```
 
-Package manager is **pnpm**. Publishing goes to npmjs **and** GitHub Packages.
+Package manager is **pnpm**. Publishing goes to npmjs only (public package). AWS CodeArtifact serves it to VanSite apps through its `public:npmjs` upstream, and publishing there is blocked (see `vansite-marketplace/docs/CODEARTIFACT.md`). GitHub Packages is retired.
 
 ## Architecture
 
@@ -30,8 +30,8 @@ Package manager is **pnpm**. Publishing goes to npmjs **and** GitHub Packages.
 
 ### Key Directories
 
-- `src/endpoints/marketplace/` — 17 Marketplace API endpoint classes
-- `src/endpoints/integrationApi/` — 10 Integration API endpoint classes
+- `src/endpoints/marketplace/` — Marketplace API endpoint classes (one per resource)
+- `src/endpoints/integrationApi/` — Integration API endpoint classes (one per resource)
 - `src/endpoints/auth/` — authentication endpoints
 - `src/sdkTypes/` — SDK value types (UUID, Money, BigDecimal, LatLng, LatLngBounds); zero runtime deps besides `uuid`
 - `src/types/` — TypeScript type definitions for all API resources
@@ -39,7 +39,7 @@ Package manager is **pnpm**. Publishing goes to npmjs **and** GitHub Packages.
 
 ### Data Flow
 
-SDK method → endpoint class → shared HTTP layer (`src/utils/prepare-axios-instance.ts`).
+SDK method → endpoint class → shared HTTP layer (`src/utils/prepare-http-client.ts`).
 Request interceptor injects the auth token and serializes SDK types to Transit; response interceptor
 parses Transit back to SDK types and refreshes tokens on 401/403.
 

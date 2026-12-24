@@ -13,8 +13,9 @@ once when a refresh is rejected.
 The Marketplace SDK keeps the stored token on such a `403` (a `401` still removes it).
 The Integration SDK drops it before its fallback, as before.
 
-When a request without a stored token fails because no token could be fetched, the error
-now carries the response body of `/auth/token` in `data`. It used to be lost.
+Errors now keep the response body in `data` in two cases where it used to be lost: when no
+token could be fetched for a request without a stored token, and when a request still fails
+after the transport retries (for example a `GET` answered with `500`).
 
 A `403` on any other route behaves as before: one renewal, one retry, then the error.
 

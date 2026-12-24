@@ -311,8 +311,9 @@ export async function handleResponseFailure(
     throw new Error("Token store is not set");
   }
 
-  // A token request made by the request interceptor failed. Its error is
-  // already converted, converting it again would drop the response data.
+  // Already converted by a nested call: a token request of the request
+  // interceptor, or a transport retry (axios-retry calls the instance again).
+  // Converting it a second time would drop the response data.
   if (error?.name === "SharetribeApiError") {
     return Promise.reject(error);
   }

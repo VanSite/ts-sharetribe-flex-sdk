@@ -411,6 +411,16 @@ describe("token endpoint failures end the request", () => {
     }
   });
 
+  it("a route that still fails after the transport retries keeps its response body", async () => {
+    const { sdk, mock } = setup(SharetribeSdk, userToken);
+    const body = { errors: [{ code: "internal", detail: "boom" }] };
+    mock.onGet("/route").reply(500, body, jsonHeaders);
+
+    expect(await settle(sdk.axios.get("/route"))).toMatchObject({ status: 500, data: body });
+    expect(mock.history.get).toHaveLength(4);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it("a network error at the token endpoint ends after the three transport retries", async () => {
     const { sdk, tokenUrl, mock } = setup(SharetribeSdk);
     // The mock's own networkError() has no error code, so axios-retry ignores it.

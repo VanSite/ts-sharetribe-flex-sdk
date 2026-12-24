@@ -186,8 +186,6 @@ const isJson = (res: any) => {
 // Utility functions
 export const isTokenUnauthorized = (status: number) => [401].includes(status);
 export const isTokenExpired = (status: number) => [401, 403].includes(status);
-export const isAuthTokenUnauthorized = (error: AxiosError) =>
-  error.response?.status === 401 && error?.config?.method === "post" && error?.config?.url?.includes("/auth/token")
 
 export const routeNeedsTrustedUser = (
   requestConfig: InternalAxiosRequestConfig,
@@ -330,8 +328,14 @@ export async function handleResponseFailure(
       }
     }
 
-    if (error.response && isTokenUnauthorized(error.response.status) && originalRequest.url?.includes("/auth/token")) {
-      await sdk.sdkConfig.tokenStore.removeToken();
+    // A rejected token request must never trigger another token request: that
+    // loops (client credentials) or waits for itself (refresh token).
+    if (error.response && isTokenExpired(error.response.status) && originalRequest.url?.includes("/auth/token")) {
+      // Only a 401 proves that the credentials are invalid, a 403 can be a
+      // temporary block. Dropping the token there would log the user out.
+      if (isTokenUnauthorized(error.response.status)) {
+        await sdk.sdkConfig.tokenStore.removeToken();
+      }
       return Promise.reject(createSharetribeApiError(error));
     }
 
@@ -393,10 +397,6 @@ export async function handleResponseFailure(
         } finally {
           refreshManager.setRefreshing(false);
         }
-      }
-
-      if (isAuthTokenUnauthorized(error)) {
-        return Promise.reject(createSharetribeApiError(error));
       }
 
       // Token is a client-credentials token without refresh token, or does

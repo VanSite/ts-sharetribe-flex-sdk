@@ -10,7 +10,12 @@ waited for itself and the request never settled. Both SDKs now reject with that 
 after one attempt. The Integration SDK still tries its `client_credentials` fallback
 once when a refresh is rejected.
 
-The stored token is kept on such a `403` (a `401` still removes it).
+The Marketplace SDK keeps the stored token on such a `403` (a `401` still removes it).
+The Integration SDK drops it before its fallback, as before.
+
+When a request without a stored token fails because no token could be fetched, the error
+now carries the response body of `/auth/token` in `data`. It used to be lost.
+
 A `403` on any other route behaves as before: one renewal, one retry, then the error.
 
 ## 3.2.1 (2026-11-30)

@@ -309,7 +309,7 @@ describe("token endpoint failures end the request", () => {
     replyToTokenCalls(403);
     mock.onGet("/route").reply(200, {});
 
-    expect(await settle(sdk.axios.get("/route"))).toMatchObject({ status: 403 });
+    expect(await settle(sdk.axios.get("/route"))).toMatchObject({ status: 403, data: forbiddenToken });
     expect(mock.history.post).toHaveLength(1);
     expect(mock.history.get).toHaveLength(0);
     expect(await tokenStore.getToken()).toBeNull();
@@ -352,13 +352,15 @@ describe("token endpoint failures end the request", () => {
   });
 
   it("integration SDK: 403 on refresh and on the client_credentials fallback ends after both", async () => {
-    const { sdk, mock, replyToTokenCalls } = setup(IntegrationSdk, { ...userToken, scope: "integ" });
+    const { sdk, tokenStore, mock, replyToTokenCalls } = setup(IntegrationSdk, { ...userToken, scope: "integ" });
     replyToTokenCalls(403);
     mock.onGet("/route").reply(401, {});
 
     expect(await settle(sdk.axios.get("/route"))).toMatchObject({ status: 403 });
     expect(mock.history.post).toHaveLength(2);
     expect(mock.history.get).toHaveLength(1);
+    // The rejected token is dropped before the fallback.
+    expect(await tokenStore.getToken()).toBeNull();
   });
 
   it("marketplace SDK: 403 on a login leaves the stored session alone", async () => {

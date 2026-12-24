@@ -311,6 +311,12 @@ export async function handleResponseFailure(
     throw new Error("Token store is not set");
   }
 
+  // A token request made by the request interceptor failed. Its error is
+  // already converted, converting it again would drop the response data.
+  if (error?.name === "SharetribeApiError") {
+    return Promise.reject(error);
+  }
+
   try {
     const originalRequest = error.config as ExtendedInternalAxiosRequestConfig;
 
@@ -331,8 +337,8 @@ export async function handleResponseFailure(
     // A rejected token request must never trigger another token request: that
     // loops (client credentials) or waits for itself (refresh token).
     if (error.response && isTokenExpired(error.response.status) && originalRequest.url?.includes("/auth/token")) {
-      // Only a 401 proves that the credentials are invalid, a 403 can be a
-      // temporary block. Dropping the token there would log the user out.
+      // Only a 401 says that the credentials are invalid. Dropping the token
+      // on a 403 would log the user out without that proof.
       if (isTokenUnauthorized(error.response.status)) {
         await sdk.sdkConfig.tokenStore.removeToken();
       }

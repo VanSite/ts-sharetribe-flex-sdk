@@ -17,6 +17,9 @@ Errors now keep the response body in `data` in two cases where it used to be los
 token could be fetched for a request without a stored token, and when a request still fails
 after the transport retries (for example a `GET` answered with `500`).
 
+An error response with an empty or malformed JSON/Transit body now keeps its `status`, with the
+raw text in `data`. Before, the parse error replaced the HTTP error.
+
 A `403` on any other route behaves as before: one renewal, one retry, then the error.
 
 ## 3.2.1 (2026-11-30)

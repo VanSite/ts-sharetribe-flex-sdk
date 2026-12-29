@@ -303,6 +303,29 @@ export function handleResponseSuccess(sdk: SharetribeSdk | IntegrationSdk) {
   };
 }
 
+/**
+ * Parses the body of an error response in place. An empty or malformed body
+ * stays as raw text: a parse error must not hide the HTTP status, which
+ * decides how the failure is handled.
+ */
+const parseErrorBody = (sdk: SharetribeSdk | IntegrationSdk, response: AxiosResponse) => {
+  if (typeof response.data !== "string") {
+    return;
+  }
+  try {
+    if (isTransit(response)) {
+      const {reader} = createTransitConverters(sdk.sdkConfig.typeHandlers, {
+        verbose: sdk.sdkConfig.transitVerbose,
+      });
+      response.data = reader.read(response.data);
+    } else if (isJson(response)) {
+      response.data = JSON.parse(response.data);
+    }
+  } catch {
+    // Keep the raw text.
+  }
+};
+
 export async function handleResponseFailure(
   sdk: SharetribeSdk | IntegrationSdk,
   error: AxiosError | any
@@ -321,18 +344,8 @@ export async function handleResponseFailure(
   try {
     const originalRequest = error.config as ExtendedInternalAxiosRequestConfig;
 
-    // Parse response data if needed
-    if (error.response && isTransit(error.response)) {
-      const {reader} = createTransitConverters(sdk.sdkConfig.typeHandlers, {
-        verbose: sdk.sdkConfig.transitVerbose,
-      });
-      if (typeof error.response.data === 'string') {
-        error.response.data = reader.read(error.response.data as string);
-      }
-    } else if (error.response && isJson(error.response)) {
-      if (typeof error.response.data === 'string') {
-        error.response.data = JSON.parse(error.response.data as string);
-      }
+    if (error.response) {
+      parseErrorBody(sdk, error.response);
     }
 
     // A rejected token request must never trigger another token request: that

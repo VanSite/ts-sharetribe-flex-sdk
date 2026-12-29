@@ -315,6 +315,21 @@ describe("token endpoint failures end the request", () => {
     expect(await tokenStore.getToken()).toBeNull();
   });
 
+  it.each([
+    ["empty JSON", "application/json", ""],
+    ["broken JSON", "application/json", "<html>blocked</html>"],
+    ["broken transit", "application/transit+json", "<html>blocked</html>"],
+  ])("403 with an unreadable body (%s) still surfaces the 403", async (_name, contentType, body) => {
+    for (const token of [undefined, userToken]) {
+      const { sdk, tokenUrl, mock } = setup(SharetribeSdk, token);
+      mock.onPost(tokenUrl).reply(403, body, { "content-type": contentType });
+      mock.onGet("/route").reply(401, {});
+
+      expect(await settle(sdk.axios.get("/route"))).toMatchObject({ status: 403, data: body });
+      expect(mock.history.post).toHaveLength(1);
+    }
+  });
+
   it("marketplace SDK: 403 while renewing an anonymous token asks for a token once", async () => {
     const { sdk, mock, replyToTokenCalls } = setup(SharetribeSdk, anonymousToken);
     replyToTokenCalls(403);

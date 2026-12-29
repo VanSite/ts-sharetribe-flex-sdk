@@ -1,6 +1,6 @@
 {
   "name": "@vansite/ts-sharetribe-flex-sdk",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "description": "This is a TypeScript SDK for Sharetribe Flex API. It reduces the complexity of the API and provides a more user-friendly interface.",
   "keywords": [
     "sharetribe",
@@ -61,7 +61,7 @@
   },
   "devDependencies": {
     "@babel/cli": "7.28.6",
-    "@babel/core": "7.29.0",
+    "@babel/core": "7.29.6",
     "@babel/preset-env": "7.29.5",
     "@babel/preset-typescript": "7.28.5",
     "@jest/globals": "29.7.0",
@@ -89,7 +89,7 @@
     "webpack-cli": "5.1.4"
   },
   "dependencies": {
-    "axios": "1.16.1",
+    "axios": "1.22.0",
     "axios-retry": "4.5.0",
     "js-cookie": "3.0.7",
     "transit-js": "0.8.874",

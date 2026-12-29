@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.2.2 (2026-12-29)
+
+### A 403 from the token endpoint no longer loops or hangs
+
+When `/auth/token` answered `403`, the SDK treated it like an expired access token.
+Without a stored refresh token it requested tokens endlessly; with one, the refresh
+waited for itself and the request never settled. Both SDKs now reject with that `403`
+after one attempt. The Integration SDK still tries its `client_credentials` fallback
+once when a refresh is rejected.
+
+The Marketplace SDK keeps the stored token on such a `403` (a `401` still removes it).
+The Integration SDK drops it before its fallback, as before.
+
+Errors now keep the response body in `data` in two cases where it used to be lost: when no
+token could be fetched for a request without a stored token, and when a request still fails
+after the transport retries (for example a `GET` answered with `500`).
+
+An error response with an empty or malformed JSON/Transit body now keeps its `status`, with the
+raw text in `data`. Before, the parse error replaced the HTTP error.
+
+A `403` on any other route behaves as before: one renewal, one retry, then the error.
+
 ## 3.2.1 (2026-11-30)
 
 Backport of the 4.2.3 fix to the 3.x line (axios HTTP layer).

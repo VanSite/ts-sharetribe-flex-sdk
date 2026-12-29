@@ -426,6 +426,21 @@ describe("token endpoint failures end the request", () => {
     }
   });
 
+  // The server sends text, not the parsed objects the other mocks answer with.
+  it.each([
+    ["JSON", "application/json", '{"errors":[{"code":"not-found","detail":"no such listing"}]}'],
+    ["transit", "application/transit+json", '["^ ","~:errors",[["^ ","~:code","not-found","~:detail","no such listing"]]]'],
+  ])("parses the %s text of an error response", async (_name, contentType, text) => {
+    const { sdk, mock } = setup(SharetribeSdk, userToken);
+    mock.onGet("/route").reply(404, text, { "content-type": contentType });
+
+    expect(await settle(sdk.axios.get("/route"))).toMatchObject({
+      status: 404,
+      data: { errors: [{ code: "not-found", detail: "no such listing" }] },
+      message: expect.stringContaining("not-found - no such listing"),
+    });
+  });
+
   it("a route that still fails after the transport retries keeps its response body", async () => {
     const { sdk, mock } = setup(SharetribeSdk, userToken);
     const body = { errors: [{ code: "internal", detail: "boom" }] };

@@ -274,11 +274,15 @@ describe("token endpoint failures end the request", () => {
     } as any);
     const tokenUrl = `${sdk.apisConfigs.auth(sdk.sdkConfig as any).baseUrl}/token`;
     const mock = new FetchMockAdapter(sdk.httpClient);
-    const replyToTokenCalls = (status: number, body: object = forbiddenToken) =>
+    const replyToTokenCalls = (
+      status: number,
+      body: object | string = forbiddenToken,
+      headers: Record<string, string> = jsonHeaders
+    ) =>
       mock.onPost(tokenUrl).reply(() =>
         mock.history.post.length > TOKEN_CALL_CAP
           ? [500, "{}", jsonHeaders]
-          : [status, JSON.stringify(body), jsonHeaders]
+          : [status, typeof body === "string" ? body : JSON.stringify(body), headers]
       );
     return { sdk, tokenStore, tokenUrl, mock, replyToTokenCalls };
   };
@@ -329,8 +333,8 @@ describe("token endpoint failures end the request", () => {
     ["broken transit", "application/transit+json", "<html>blocked</html>"],
   ])("403 with an unreadable body (%s) still surfaces the 403", async (_name, contentType, body) => {
     for (const token of [undefined, userToken]) {
-      const { sdk, tokenUrl, mock } = setup(SharetribeSdk, token);
-      mock.onPost(tokenUrl).reply(403, body, { "content-type": contentType });
+      const { sdk, mock, replyToTokenCalls } = setup(SharetribeSdk, token);
+      replyToTokenCalls(403, body, { "content-type": contentType });
       mock.onGet("/route").reply(401, "");
 
       expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({ status: 403, data: body });
@@ -420,6 +424,17 @@ describe("token endpoint failures end the request", () => {
     });
     expect(mock.history.post).toHaveLength(1);
     expect(mock.history.get).toHaveLength(2);
+  });
+
+  it("a 401 from another auth route still renews the token and retries", async () => {
+    const { sdk, tokenUrl, mock, replyToTokenCalls } = setup(SharetribeSdk, userToken);
+    const revokeUrl = tokenUrl.replace(/\/token$/, "/revoke");
+    replyToTokenCalls(200, { ...userToken, access_token: "fresh-access-token" });
+    mock.onPost(revokeUrl).replyOnce(401, "");
+    mock.onPost(revokeUrl).replyOnce(200, "{}", jsonHeaders);
+
+    expect(await settle(sdk.auth.revoke("user-refresh-token"))).toEqual({ status: "fulfilled" });
+    expect(mock.history.post.map((config) => config.url)).toEqual([revokeUrl, tokenUrl, revokeUrl]);
   });
 
   it.each([

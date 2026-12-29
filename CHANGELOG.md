@@ -17,7 +17,8 @@ When no token could be fetched for a request without a stored token, the error n
 the response body in `data` and the error code in `statusText`. Both used to be lost.
 
 An error response with an empty or malformed JSON/Transit body now keeps its `status`, with the
-raw text in `data`. Before, the parse error replaced the HTTP error.
+raw text in `data`. Before, the parse error replaced the HTTP error. A `401` or `403` with such
+a body therefore now renews the token and retries once, like any other `401` or `403`.
 
 A `403` on any other route behaves as before: one renewal, one retry, then the error.
 

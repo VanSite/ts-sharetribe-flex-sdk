@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.2.5 (2026-12-29)
 
 ### `uuid` 11.1.1
 

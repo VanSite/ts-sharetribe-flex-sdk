@@ -100,7 +100,7 @@ describe("rejected token refresh", () => {
   const authErrorBody = { error: "invalid_grant" };
   const jsonHeaders = { "content-type": "application/json" };
 
-  it.each([401, 400])(
+  it.each([401, 400, 403])(
     "integration SDK: falls back to client_credentials when refresh is rejected (%i) and retries all parallel requests once",
     async (refreshStatus) => {
       const { sdk, tokenStore, tokenUrl, mock } = createIntegrationSdk();
@@ -226,5 +226,266 @@ describe("rejected token refresh", () => {
 
     await expect(sdk.httpClient.get("/protected")).rejects.toMatchObject({ status: 401 });
     expect(grants.map((g) => g.grant_type)).toEqual(["refresh_token"]);
+    expect(await tokenStore.getToken()).toBeNull();
+  });
+});
+
+/**
+ * Regression: the failure handler refreshes on 401 *and* 403, but only a 401
+ * from the token endpoint itself used to end the flow. A 403 there made the
+ * SDK request a token to be allowed to request a token: endlessly for client
+ * credentials, and as a deadlock (the refresh waiting for itself) when a
+ * refresh token was stored.
+ *
+ * Error bodies are mocked as text, the way the fetch transport delivers them.
+ */
+describe("token endpoint failures end the request", () => {
+  // Keeps a regression from running forever: past the cap the mocked token
+  // endpoint answers 500, which the SDK never answers with another token call.
+  const TOKEN_CALL_CAP = 10;
+  const jsonHeaders = { "content-type": "application/json" };
+  const forbiddenToken = { error: "forbidden" };
+  const forbiddenRoute = { errors: [{ code: "forbidden", detail: "missing rights" }] };
+
+  const userToken = {
+    access_token: "user-access-token",
+    token_type: "bearer",
+    scope: "user",
+    refresh_token: "user-refresh-token",
+    expires_in: 86400,
+  };
+  const anonymousToken = {
+    access_token: "anonymous-access-token",
+    token_type: "bearer",
+    scope: "public-read",
+    expires_in: 86400,
+  };
+
+  const setup = (Sdk: typeof SharetribeSdk | typeof IntegrationSdk, storedToken?: object) => {
+    const tokenStore = new MemoryStore();
+    if (storedToken) {
+      tokenStore.setToken(storedToken as any);
+    }
+    const sdk = new Sdk({
+      clientId: "test-client-id",
+      clientSecret: "test-client-secret",
+      baseUrl: "https://flex-api.example.com",
+      tokenStore,
+    } as any);
+    const tokenUrl = `${sdk.apisConfigs.auth(sdk.sdkConfig as any).baseUrl}/token`;
+    const mock = new FetchMockAdapter(sdk.httpClient);
+    const replyToTokenCalls = (
+      status: number,
+      body: object | string = forbiddenToken,
+      headers: Record<string, string> = jsonHeaders
+    ) =>
+      mock.onPost(tokenUrl).reply(() =>
+        mock.history.post.length > TOKEN_CALL_CAP
+          ? [500, "{}", jsonHeaders]
+          : [status, typeof body === "string" ? body : JSON.stringify(body), headers]
+      );
+    return { sdk, tokenStore, tokenUrl, mock, replyToTokenCalls };
+  };
+
+  const settle = async (request: Promise<unknown>) => {
+    let timer: NodeJS.Timeout;
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ status: "never settled" }), 4000);
+    });
+    const outcome = request.then(
+      () => ({ status: "fulfilled" }),
+      (error) => ({
+        status: error.status,
+        statusText: error.statusText,
+        message: error.message,
+        data: error.data,
+      })
+    );
+    return Promise.race([outcome, deadline]).finally(() => clearTimeout(timer));
+  };
+
+  beforeEach(() => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ["marketplace", SharetribeSdk],
+    ["integration", IntegrationSdk],
+  ])("%s SDK: 403 without a stored token asks for a token once", async (_name, Sdk) => {
+    const { sdk, tokenStore, mock, replyToTokenCalls } = setup(Sdk);
+    replyToTokenCalls(403);
+    mock.onGet("/route").reply(200, "{}", jsonHeaders);
+
+    expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({ status: 403, data: forbiddenToken });
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.get).toHaveLength(0);
+    expect(await tokenStore.getToken()).toBeNull();
+  });
+
+  it.each([
+    ["empty JSON", "application/json", ""],
+    ["broken JSON", "application/json", "<html>blocked</html>"],
+    ["empty transit", "application/transit+json", ""],
+    ["broken transit", "application/transit+json", "<html>blocked</html>"],
+  ])("403 with an unreadable body (%s) still surfaces the 403", async (_name, contentType, body) => {
+    for (const token of [undefined, userToken]) {
+      const { sdk, mock, replyToTokenCalls } = setup(SharetribeSdk, token);
+      replyToTokenCalls(403, body, { "content-type": contentType });
+      mock.onGet("/route").reply(401, "");
+
+      expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({ status: 403, data: body });
+      expect(mock.history.post).toHaveLength(1);
+    }
+  });
+
+  it("marketplace SDK: 403 while renewing an anonymous token asks for a token once", async () => {
+    const { sdk, mock, replyToTokenCalls } = setup(SharetribeSdk, anonymousToken);
+    replyToTokenCalls(403);
+    mock.onGet("/route").reply(401, "");
+
+    expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({ status: 403, data: forbiddenToken });
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.get).toHaveLength(1);
+  });
+
+  it("marketplace SDK: 403 on a user token refresh rejects all waiting requests and keeps the session", async () => {
+    const { sdk, tokenStore, mock, replyToTokenCalls } = setup(SharetribeSdk, userToken);
+    replyToTokenCalls(403);
+    mock.onGet("/route").reply(401, "");
+
+    const outcomes = await Promise.all([
+      settle(sdk.httpClient.get("/route")),
+      settle(sdk.httpClient.get("/route")),
+    ]);
+
+    expect(outcomes).toEqual([
+      expect.objectContaining({ status: 403, data: forbiddenToken }),
+      expect.objectContaining({ status: 403, data: forbiddenToken }),
+    ]);
+    expect(mock.history.post).toHaveLength(1);
+    // Unlike a 401, a 403 does not prove that the refresh token is invalid.
+    expect(await tokenStore.getToken()).toEqual(userToken);
+
+    // The refresh lock is released: a later request can refresh again.
+    replyToTokenCalls(200, { ...userToken, access_token: "fresh-access-token" });
+    mock.onGet("/route").reply((config) =>
+      String(config.headers?.Authorization).endsWith("fresh-access-token")
+        ? [200, "{}", jsonHeaders]
+        : [401, ""]
+    );
+    expect(await settle(sdk.httpClient.get("/route"))).toEqual({ status: "fulfilled" });
+  });
+
+  it("integration SDK: 403 on refresh and on the client_credentials fallback ends after both", async () => {
+    const { sdk, tokenStore, mock, replyToTokenCalls } = setup(IntegrationSdk, { ...userToken, scope: "integ" });
+    replyToTokenCalls(403);
+    mock.onGet("/route").reply(401, "");
+
+    expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({ status: 403, data: forbiddenToken });
+    expect(mock.history.post).toHaveLength(2);
+    expect(mock.history.get).toHaveLength(1);
+    // The rejected token is dropped before the fallback.
+    expect(await tokenStore.getToken()).toBeNull();
+  });
+
+  it("marketplace SDK: 403 on a login leaves the stored session alone", async () => {
+    const { sdk, tokenStore, mock, replyToTokenCalls } = setup(SharetribeSdk, userToken);
+    replyToTokenCalls(403);
+
+    const login = sdk.auth.token({
+      client_id: "test-client-id",
+      grant_type: "password",
+      username: "someone",
+      password: "secret",
+      scope: "user",
+    } as any);
+
+    expect(await settle(login)).toMatchObject({ status: 403, data: forbiddenToken });
+    expect(mock.history.post).toHaveLength(1);
+    expect(await tokenStore.getToken()).toEqual(userToken);
+  });
+
+  it.each([
+    ["anonymous", anonymousToken],
+    ["user", userToken],
+  ])("403 on a normal route renews the %s token once, then surfaces the route's own error", async (_name, token) => {
+    const { sdk, mock, replyToTokenCalls } = setup(SharetribeSdk, token);
+    replyToTokenCalls(200, { ...token, access_token: "fresh-access-token" });
+    mock.onGet("/route").reply(403, JSON.stringify(forbiddenRoute), jsonHeaders);
+
+    expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({
+      status: 403,
+      data: forbiddenRoute,
+      message: expect.stringContaining("missing rights"),
+    });
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.get).toHaveLength(2);
+  });
+
+  it("a 401 from another auth route still renews the token and retries", async () => {
+    const { sdk, tokenUrl, mock, replyToTokenCalls } = setup(SharetribeSdk, userToken);
+    const revokeUrl = tokenUrl.replace(/\/token$/, "/revoke");
+    replyToTokenCalls(200, { ...userToken, access_token: "fresh-access-token" });
+    mock.onPost(revokeUrl).replyOnce(401, "");
+    mock.onPost(revokeUrl).replyOnce(200, "{}", jsonHeaders);
+
+    expect(await settle(sdk.auth.revoke("user-refresh-token"))).toEqual({ status: "fulfilled" });
+    expect(mock.history.post.map((config) => config.url)).toEqual([revokeUrl, tokenUrl, revokeUrl]);
+  });
+
+  it.each([
+    ["without a token", undefined],
+    ["with a user token", userToken],
+  ])("429 and 500 from the token endpoint are not repeated (%s)", async (_name, token) => {
+    for (const status of [429, 500]) {
+      const { sdk, mock, replyToTokenCalls } = setup(SharetribeSdk, token);
+      sdk.httpClient.defaults.retries = 3;
+      replyToTokenCalls(status);
+      mock.onGet("/route").reply(401, "");
+
+      expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({ status, data: forbiddenToken });
+      expect(mock.history.post).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    ["JSON", "application/json", '{"errors":[{"code":"not-found","detail":"no such listing"}]}'],
+    ["transit", "application/transit+json", '["^ ","~:errors",[["^ ","~:code","not-found","~:detail","no such listing"]]]'],
+  ])("parses the %s text of an error response", async (_name, contentType, text) => {
+    const { sdk, mock } = setup(SharetribeSdk, userToken);
+    mock.onGet("/route").reply(404, text, { "content-type": contentType });
+
+    expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({
+      status: 404,
+      data: { errors: [{ code: "not-found", detail: "no such listing" }] },
+      message: expect.stringContaining("not-found - no such listing"),
+    });
+  });
+
+  it("a route that still fails after the transport retries keeps its response body", async () => {
+    const { sdk, mock } = setup(SharetribeSdk, userToken);
+    sdk.httpClient.defaults.retries = 3;
+    const body = { errors: [{ code: "internal", detail: "boom" }] };
+    mock.onGet("/route").reply(500, JSON.stringify(body), jsonHeaders);
+
+    expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({ status: 500, data: body });
+    expect(mock.history.get).toHaveLength(4);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it("a network error at the token endpoint ends after the three transport retries", async () => {
+    const { sdk, tokenUrl, mock } = setup(SharetribeSdk);
+    sdk.httpClient.defaults.retries = 3;
+    mock.onPost(tokenUrl).networkError();
+
+    expect(await settle(sdk.httpClient.get("/route"))).toMatchObject({
+      message: "Network Error",
+      statusText: "ERR_NETWORK",
+    });
+    expect(mock.history.post).toHaveLength(4);
   });
 });

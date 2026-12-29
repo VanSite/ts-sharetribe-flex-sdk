@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.2.3 (2026-12-29)
+
+### axios 1.22.0
+
+Updates `axios` from 1.16.1 to 1.22.0, which fixes the security advisories published for
+the older version. This also raises the minimum versions of `follow-redirects` (^1.16.2)
+and `form-data` (^4.0.6).
+
+No SDK code changed. Token refresh, uploads and query strings are unchanged. Errors that
+occur without a response differ in some cases:
+
+- In Node, errors raised before a request is sent, for example an unsupported query
+  parameter value, now carry an axios code in `statusText` (`ERR_BAD_REQUEST`). Such a
+  `POST` now fails after three retries (about 1.5 s) instead of immediately, as a `GET`
+  already did. No request is sent. Browsers are not affected.
+- In Node, failed connections to hosts with several addresses now have a descriptive message
+  instead of `Request failed with status unknown`.
+
+The UMD bundle grows by about 9 % (12 % gzipped), because axios itself got larger.
+
 ## 3.2.2 (2026-12-29)
 
 ### A 403 from the token endpoint no longer loops or hangs

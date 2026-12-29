@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### `uuid` 11.1.1
+
+`uuid`, the runtime dependency behind `sdkTypes.UUID`, moves from 9.0.1 to 11.1.1
+([GHSA-w5hq-g745-h8pq](https://github.com/advisories/GHSA-w5hq-g745-h8pq)).
+The advisory concerns `v3()`, `v5()` and `v6()` with a caller-supplied buffer. The SDK
+calls only `v4()` and `validate()`.
+
+One difference is visible: `new UUID(value)` no longer logs `Invalid UUID format` for
+version 6, 7 and 8 UUIDs or for the max UUID `ffffffff-ffff-ffff-ffff-ffffffffffff`.
+
+The public API and the ESM, CJS and UMD entry points stay the same.
+
+### `js-cookie` 3.0.8 installs on Node 18 again
+
+`js-cookie` 3.0.7 declares `engines.node >=20`, although this package supports `>=18`.
+With strict engine checks, installing the SDK on Node 18 failed. 3.0.8 drops the
+restriction.
+
 ## 4.2.4 (2026-12-29)
 
 ### A 403 from the token endpoint no longer loops or hangs

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.2.4 (2026-12-29)
 
 ### A 403 from the token endpoint no longer loops or hangs
 

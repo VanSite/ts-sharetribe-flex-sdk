@@ -27,8 +27,9 @@ out while connecting, or the host name could not be resolved. Browsers do not re
 reason of a network error, so there a writing `POST` is never repeated.
 
 Everything else is repeated as before: `GET` requests, `transactions.initiateSpeculative`,
-`transactions.transitionSpeculative`, and requests to `/auth/token` and `/auth/auth_with_idp`. A
-`POST` answered with `401` or `403` is still sent again once with a renewed token.
+`transactions.transitionSpeculative`, and requests to `/auth/token`, `/auth/auth_with_idp` and
+`/auth/revoke` (`logout`). A `POST` answered with `401` or `403` is still sent again once with a
+renewed token, now also when that answer was cut off.
 
 For callers: a `SharetribeApiError` without `status` from a writing call means that the outcome is
 unknown. Check the current state before sending the same call again. Writing calls also fail

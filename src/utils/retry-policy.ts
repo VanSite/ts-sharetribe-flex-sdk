@@ -8,9 +8,12 @@
 
 export const IDEMPOTENT_METHODS = new Set(["get", "head", "options", "put", "delete"]);
 
-/** POST endpoints that only simulate a change or issue a token. */
+/**
+ * POST endpoints that only simulate a change, issue a token or revoke one.
+ * Revoking twice is harmless, but a lost revocation leaves the token valid.
+ */
 const REPEATABLE_POST =
-  /\/(?:transactions\/(?:initiate|transition)_speculative|auth\/(?:token|auth_with_idp))$/;
+  /\/(?:transactions\/(?:initiate|transition)_speculative|auth\/(?:token|auth_with_idp|revoke))$/;
 
 /** Name resolution or connection setup failed, so nothing was sent. */
 const NOT_CONNECTED_CODES = new Set([

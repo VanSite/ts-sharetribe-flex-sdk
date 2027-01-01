@@ -46,6 +46,7 @@ export class HttpError<T = any> extends Error {
 }
 
 const DEFAULT_RETRIES = 3;
+const REJECTED = new Set([401, 403]);
 
 /** Same backoff curve as axios-retry's exponentialDelay. */
 const exponentialDelay = (retryCount: number): number => {
@@ -133,9 +134,12 @@ const fetchAdapter: HttpAdapter = async (config) => {
   });
 
   const response: HttpResponse<string> = {
-    // A cut-off answer gets no code: callers see it as `statusText`, which
-    // has always been empty in this case.
     data: await fetchResponse.text().catch((cause) => {
+      // The status alone says that the API rejected the call, so the token
+      // can be renewed as after a complete answer.
+      if (REJECTED.has(fetchResponse.status)) return "";
+      // No code for a cut-off answer: callers see it as `statusText`, which
+      // has always been empty in this case.
       throw noResponseError(cause, undefined, config);
     }),
     status: fetchResponse.status,

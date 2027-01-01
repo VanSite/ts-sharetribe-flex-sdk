@@ -210,6 +210,14 @@ export interface SharetribeApiError extends Error {
   status?: number;
   statusText?: string;
   data: any;
+  /**
+   * Which HTTP request failed. `"token"`: a request to the token endpoint, so
+   * `status` and `data` say nothing about the call itself. That includes the
+   * tokens the SDK fetches or refreshes on its own before or during a call.
+   * `"api"`: any other request. Not set when no HTTP request failed, e.g.
+   * because of a missing client secret.
+   */
+  failedRequest?: "token" | "api";
 }
 
 /**

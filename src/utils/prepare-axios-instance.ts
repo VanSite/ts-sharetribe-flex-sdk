@@ -12,7 +12,7 @@ import IntegrationSdk from "../integrationSdk";
 import {createTransitConverters} from "./transit";
 import axiosRetry, {IAxiosRetryConfig} from "axios-retry";
 import {maySendAgain} from "./retry-policy";
-import {createSharetribeApiError} from "./util";
+import {createSharetribeApiError, isTokenRequest} from "./util";
 
 /**
  * Determines if a new token should be stored, preventing anonymous (public-read)
@@ -351,7 +351,7 @@ export async function handleResponseFailure(
 
     // A rejected token request must never trigger another token request: that
     // loops (client credentials) or waits for itself (refresh token).
-    if (error.response && isTokenExpired(error.response.status) && originalRequest.url?.includes("/auth/token")) {
+    if (error.response && isTokenExpired(error.response.status) && isTokenRequest(originalRequest)) {
       // Only a 401 says that the credentials are invalid. Dropping the token
       // on a 403 would log the user out without that proof.
       if (isTokenUnauthorized(error.response.status)) {

@@ -46,6 +46,9 @@ export const objectQueryString = (obj: ObjectQueryStringParam): string => {
     .join(";"); // Join the serialized pairs with semicolons
 };
 
+export const isTokenRequest = (request: { url?: string }): boolean =>
+  Boolean(request.url?.includes("/auth/token"));
+
 export const createSharetribeApiError = (error: AxiosError): SharetribeApiError => {
   const responseData = error.response?.data as { errors?: ApiError[] } | undefined;
   const firstApiError = responseData?.errors?.[0];
@@ -63,5 +66,8 @@ export const createSharetribeApiError = (error: AxiosError): SharetribeApiError 
   apiError.status = error.status;
   apiError.statusText = error.code;
   apiError.data = error.response?.data;
+  if (error.config) {
+    apiError.failedRequest = isTokenRequest(error.config) ? "token" : "api";
+  }
   return apiError;
 };

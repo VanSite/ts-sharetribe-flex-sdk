@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### `failedRequest` tells a failed token request from a failed call
+
+A `SharetribeApiError` now has the optional field `failedRequest`. It is `"token"` when a request to
+`/auth/token` failed, including the ones the SDK makes on its own before or during a call, and
+`"api"` when any other request failed. Until now a `404` from the token endpoint looked like a `404`
+of the call itself. Name, message, `status`, `statusText` and `data` are unchanged.
+
+```ts
+if (error.status === 404 && error.failedRequest === "api") {
+  // The requested resource does not exist.
+}
+```
+
 ### A POST is no longer sent twice when the connection breaks
 
 When the connection broke before an answer arrived, the SDK sent every request up to three

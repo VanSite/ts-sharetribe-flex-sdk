@@ -10,6 +10,8 @@ export type Reply =
       body: string;
       /** Send only this many bytes of the body, then drop the connection. */
       cutAfter?: number;
+      /** Milliseconds to wait before answering. */
+      delay?: number;
     };
 
 export interface SeenRequest {
@@ -37,7 +39,7 @@ export const startScriptedServer = async (
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       const path = req.url!.split("?")[0];
       const request = {
         method: req.method!,
@@ -55,6 +57,9 @@ export const startScriptedServer = async (
       if (reply === "drop") {
         req.socket.destroy();
         return;
+      }
+      if (reply.delay) {
+        await new Promise((resolve) => setTimeout(resolve, reply.delay));
       }
       res.writeHead(reply.status, {
         "content-type": "application/json",

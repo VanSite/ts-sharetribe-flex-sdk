@@ -30,7 +30,7 @@ export class HttpError<T = any> extends Error {
 
   constructor(
     message: string,
-    code: string,
+    code: string | undefined,
     config: InternalHttpRequestConfig,
     response?: HttpResponse<T>,
     cause?: unknown
@@ -81,6 +81,19 @@ const buildRequestUrl = (config: InternalHttpRequestConfig): string => {
 const isFormDataValue = (data: any): boolean =>
   typeof FormData !== "undefined" && data instanceof FormData;
 
+const noResponseError = (
+  cause: unknown,
+  code: string | undefined,
+  config: InternalHttpRequestConfig
+) =>
+  new HttpError(
+    (cause as Error)?.message || "Network Error",
+    code,
+    config,
+    undefined,
+    cause
+  );
+
 /** Default transport: executes the request with the global fetch. */
 const fetchAdapter: HttpAdapter = async (config) => {
   const method = (config.method ?? "get").toUpperCase();
@@ -111,13 +124,7 @@ const fetchAdapter: HttpAdapter = async (config) => {
   try {
     fetchResponse = await fetch(buildRequestUrl(config), { method, headers, body });
   } catch (cause) {
-    throw new HttpError(
-      (cause as Error)?.message || "Network Error",
-      "ERR_NETWORK",
-      config,
-      undefined,
-      cause
-    );
+    throw noResponseError(cause, "ERR_NETWORK", config);
   }
 
   const responseHeaders: Record<string, string> = {};
@@ -126,7 +133,11 @@ const fetchAdapter: HttpAdapter = async (config) => {
   });
 
   const response: HttpResponse<string> = {
-    data: await fetchResponse.text(),
+    // A cut-off answer gets no code: callers see it as `statusText`, which
+    // has always been empty in this case.
+    data: await fetchResponse.text().catch((cause) => {
+      throw noResponseError(cause, undefined, config);
+    }),
     status: fetchResponse.status,
     statusText: fetchResponse.statusText,
     headers: responseHeaders,

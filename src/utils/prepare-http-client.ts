@@ -15,7 +15,7 @@ import type SharetribeSdk from "../sdk";
 import parameterSerializer from "./parameter-serializer";
 import type IntegrationSdk from "../integrationSdk";
 import {HttpError} from "./http-client";
-import {createSharetribeApiError} from "./util";
+import {createSharetribeApiError, isTokenRequest} from "./util";
 
 /**
  * Determines if a new token should be stored, preventing anonymous (public-read)
@@ -368,7 +368,7 @@ export async function handleResponseFailure(
 
     // A rejected token request must never trigger another token request: that
     // loops (client credentials) or waits for itself (refresh token).
-    if (error.response && isTokenExpired(error.response.status) && originalRequest.url?.includes("/auth/token")) {
+    if (error.response && isTokenExpired(error.response.status) && isTokenRequest(originalRequest)) {
       // Only a 401 says that the credentials are invalid. Dropping the token
       // on a 403 would log the user out without that proof.
       if (isTokenUnauthorized(error.response.status)) {

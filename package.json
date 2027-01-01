@@ -112,6 +112,10 @@
       "js"
     ],
     "testRegex": "(/tests/.*|(\\.|/)(test|spec))\\.ts?$",
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/tests/helpers/"
+    ],
     "transform": {
       "^.+\\.ts$": "ts-jest"
     },

@@ -248,9 +248,8 @@ describe("handleRequestSuccess", () => {
  * Regression tests for request-body corruption on axios-retry retries.
  *
  * `prepareAxiosInstance` wires `axios-retry` onto the SDK's axios instance.
- * axios-retry's default `retryCondition` retries any method (including POST)
- * on a network error (no response: ECONNRESET, socket hang up, ...) by
- * re-invoking the axios instance with `error.config`. `handleRequestSuccess`
+ * A POST is retried when the connection was never established, by re-invoking
+ * the axios instance with `error.config`. `handleRequestSuccess`
  * transit-serializes `requestConfig.data` in place, so on the retry the
  * request interceptor runs a second time over the already-serialized
  * transit STRING from the first attempt and serializes it again, producing
@@ -264,8 +263,8 @@ describe("handleRequestSuccess", () => {
  */
 describe("handleRequestSuccess retry data corruption (regression)", () => {
   const networkError = (config: any) =>
-    Object.assign(new Error("socket hang up"), {
-      code: "ECONNRESET",
+    Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
       isAxiosError: true,
       config,
       request: {},
@@ -273,8 +272,8 @@ describe("handleRequestSuccess retry data corruption (regression)", () => {
 
   /**
    * Installs an adapter that records every attempt's `config.data` and
-   * fails only the first attempt with a network error (no HTTP response),
-   * which is exactly what axios-retry's default retryCondition retries on.
+   * fails only the first attempt with a refused connection, the kind of
+   * network error after which a POST is retried.
    */
   const installFlakyAdapter = (axiosInstance: AxiosInstance): any[] => {
     const bodies: any[] = [];

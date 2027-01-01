@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### A POST is no longer sent twice when the connection breaks
+
+When the connection broke before an answer arrived, the SDK sent every request up to three
+more times, writing `POST`s included. If the API had already processed the first one, a message
+or transaction could be created twice. Such a `POST` now fails after one attempt.
+
+A `POST` is still repeated when it certainly never arrived: the connection was refused or timed
+out while connecting, or the host name could temporarily not be resolved. Browsers do not reveal the
+reason of a network error, so there a writing `POST` is never repeated.
+
+Everything else is repeated as before: `GET` requests, `transactions.initiateSpeculative`,
+`transactions.transitionSpeculative`, and requests to `/auth/token` and `/auth/auth_with_idp`. A
+`POST` answered with `401` or `403` is still sent again once with a renewed token.
+
+For callers: a `SharetribeApiError` without `status` from a writing call means that the outcome is
+unknown. Check the current state before sending the same call again. The same applies to an
+error with a 2xx `status`, which is how an answer that was cut off is reported, as before.
+Writing calls also fail more often on unstable connections, because the SDK no longer hides
+the first failure.
+
 ## 3.2.3 (2026-12-29)
 
 ### axios 1.22.0

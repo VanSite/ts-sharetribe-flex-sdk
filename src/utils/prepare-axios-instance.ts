@@ -11,6 +11,7 @@ import parameterSerializer from "./parameter-serializer";
 import IntegrationSdk from "../integrationSdk";
 import {createTransitConverters} from "./transit";
 import axiosRetry, {IAxiosRetryConfig} from "axios-retry";
+import {maySendAgain} from "./retry-policy";
 import {createSharetribeApiError} from "./util";
 
 /**
@@ -597,6 +598,10 @@ export function prepareAxiosInstance(sdk: SharetribeSdk | IntegrationSdk) {
     const retryConfig: IAxiosRetryConfig = {
       retries: 3, // Number of retries
       retryDelay: axiosRetry.exponentialDelay,
+      // The default repeats every request after a network error, writing POSTs too.
+      retryCondition: (error) =>
+        axiosRetry.isNetworkOrIdempotentRequestError(error) &&
+        maySendAgain(error, error.config ?? {}),
     };
 
     // Use type assertion to bypass TypeScript error

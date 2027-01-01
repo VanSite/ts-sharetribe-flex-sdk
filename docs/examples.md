@@ -283,8 +283,8 @@ const userIsGone = (error: SharetribeApiError) =>
 
 ### Broken connections
 
-After a network error the SDK repeats reading calls and token requests up to three times. A
-writing call (`messages.send`, `transactions.initiate`, ...) is only repeated when the connection
+After a network error the SDK repeats reading calls, token requests and `logout` up to three
+times. A writing call (`messages.send`, `transactions.initiate`, ...) is only repeated when the connection
 was never established. Otherwise it fails with a `SharetribeApiError` without `status` (or with a
 2xx `status`, if the answer was cut off): the API may have processed it, so check the current
 state before sending it again.

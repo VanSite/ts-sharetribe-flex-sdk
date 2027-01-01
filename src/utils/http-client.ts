@@ -16,6 +16,7 @@ import type {
   HttpResponse,
   InternalHttpRequestConfig,
 } from "../types";
+import {IDEMPOTENT_METHODS, maySendAgain} from "./retry-policy";
 
 export class HttpError<T = any> extends Error {
   /** axios-style code: ERR_NETWORK | ERR_BAD_REQUEST | ERR_BAD_RESPONSE */
@@ -24,12 +25,15 @@ export class HttpError<T = any> extends Error {
   status?: number;
   config: InternalHttpRequestConfig;
   response?: HttpResponse<T>;
+  /** What the transport reported, when no response was received. */
+  cause?: unknown;
 
   constructor(
     message: string,
     code: string,
     config: InternalHttpRequestConfig,
-    response?: HttpResponse<T>
+    response?: HttpResponse<T>,
+    cause?: unknown
   ) {
     super(message);
     this.name = "HttpError";
@@ -37,11 +41,11 @@ export class HttpError<T = any> extends Error {
     this.config = config;
     this.response = response;
     this.status = response?.status;
+    if (cause !== undefined) this.cause = cause;
   }
 }
 
 const DEFAULT_RETRIES = 3;
-const IDEMPOTENT_METHODS = new Set(["get", "head", "options", "put", "delete"]);
 
 /** Same backoff curve as axios-retry's exponentialDelay. */
 const exponentialDelay = (retryCount: number): number => {
@@ -110,7 +114,9 @@ const fetchAdapter: HttpAdapter = async (config) => {
     throw new HttpError(
       (cause as Error)?.message || "Network Error",
       "ERR_NETWORK",
-      config
+      config,
+      undefined,
+      cause
     );
   }
 
@@ -138,12 +144,13 @@ const fetchAdapter: HttpAdapter = async (config) => {
 };
 
 /**
- * axios-retry default semantics: retry network errors (no response, any
- * method) and 5xx responses on idempotent methods. 4xx never retries.
+ * Retries 5xx responses on idempotent methods, and failures without a response
+ * unless the request may have been processed (see retry-policy.ts). 4xx never
+ * retries.
  */
 const shouldRetry = (error: unknown, config: InternalHttpRequestConfig): boolean => {
   const response = (error as HttpError)?.response;
-  if (!response) return true;
+  if (!response) return maySendAgain(error, config);
   const method = (config.method ?? "get").toLowerCase();
   return (
     response.status >= 500 &&

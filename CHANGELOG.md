@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### A POST is no longer sent twice when the connection breaks
+
+When the connection broke before an answer arrived, the SDK sent every request up to three
+more times, writing `POST`s included. If the API had already processed the first one, a message
+or transaction could be created twice. The same happened when the connection broke in the
+middle of the answer. Such a `POST` now fails after one attempt.
+
+A `POST` is still repeated when it certainly never arrived: the connection was refused or timed
+out while connecting, or the host name could not be resolved. Browsers do not reveal the
+reason of a network error, so there a writing `POST` is never repeated.
+
+Everything else is repeated as before: `GET` requests, `transactions.initiateSpeculative`,
+`transactions.transitionSpeculative`, and requests to `/auth/token` and `/auth/auth_with_idp`. A
+`POST` answered with `401` or `403` is still sent again once with a renewed token.
+
+For callers: a `SharetribeApiError` without `status` from a writing call means that the outcome is
+unknown. Check the current state before sending the same call again. Writing calls also fail
+more often on unstable connections, because the SDK no longer hides the first failure.
+
 ## 4.2.5 (2026-12-29)
 
 ### `uuid` 11.1.1

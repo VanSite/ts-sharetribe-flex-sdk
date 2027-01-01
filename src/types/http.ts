@@ -20,7 +20,11 @@ export interface HttpRequestConfig {
   paramsSerializer?: (params: Record<string, any>) => string;
   /** Transport used to execute the request (overridable for tests). */
   adapter?: HttpAdapter;
-  /** Max automatic retries for network errors / idempotent 5xx (default 3). */
+  /**
+   * Max automatic retries (default 3) for 5xx answers to idempotent requests and
+   * for network errors. After a network error, a writing POST is only repeated
+   * when the connection was never established.
+   */
   retries?: number;
 
   /** Internal markers (e.g. the raw-transit-body key) survive config merges. */

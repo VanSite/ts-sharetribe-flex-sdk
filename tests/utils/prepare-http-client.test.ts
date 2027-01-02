@@ -249,7 +249,7 @@ describe("handleRequestSuccess", () => {
 /**
  * Regression tests for request-body corruption on transport-level retries.
  *
- * The SDK's http client retries network errors (any method, including POST)
+ * The SDK's http client retries a POST whose connection was never established
  * below the interceptors. Historically (axios-retry) the retry re-entered
  * the request interceptor, which transit-serialized the already-serialized
  * transit STRING a second time, producing a double-encoded body
@@ -263,16 +263,16 @@ describe("handleRequestSuccess", () => {
  */
 describe("handleRequestSuccess retry data corruption (regression)", () => {
   const networkError = (config: any) =>
-    Object.assign(new Error("socket hang up"), {
-      code: "ECONNRESET",
+    Object.assign(new Error("connect ECONNREFUSED"), {
+      code: "ECONNREFUSED",
       config,
       request: {},
     });
 
   /**
    * Installs an adapter that records every attempt's `config.data` and
-   * fails only the first attempt with a network error (no HTTP response),
-   * which is exactly what the client's default retry condition retries on.
+   * fails only the first attempt with a refused connection, the kind of
+   * network error after which a POST is retried.
    */
   const installFlakyAdapter = (httpClient: HttpClient): any[] => {
     const bodies: any[] = [];

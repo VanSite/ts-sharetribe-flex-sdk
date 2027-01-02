@@ -16,6 +16,7 @@ import type {
   HttpResponse,
   InternalHttpRequestConfig,
 } from "../types";
+import {IDEMPOTENT_METHODS, maySendAgain} from "./retry-policy";
 
 export class HttpError<T = any> extends Error {
   /** axios-style code: ERR_NETWORK | ERR_BAD_REQUEST | ERR_BAD_RESPONSE */
@@ -24,12 +25,15 @@ export class HttpError<T = any> extends Error {
   status?: number;
   config: InternalHttpRequestConfig;
   response?: HttpResponse<T>;
+  /** What the transport reported, when no response was received. */
+  cause?: unknown;
 
   constructor(
     message: string,
-    code: string,
+    code: string | undefined,
     config: InternalHttpRequestConfig,
-    response?: HttpResponse<T>
+    response?: HttpResponse<T>,
+    cause?: unknown
   ) {
     super(message);
     this.name = "HttpError";
@@ -37,11 +41,12 @@ export class HttpError<T = any> extends Error {
     this.config = config;
     this.response = response;
     this.status = response?.status;
+    if (cause !== undefined) this.cause = cause;
   }
 }
 
 const DEFAULT_RETRIES = 3;
-const IDEMPOTENT_METHODS = new Set(["get", "head", "options", "put", "delete"]);
+const REJECTED = new Set([401, 403]);
 
 /** Same backoff curve as axios-retry's exponentialDelay. */
 const exponentialDelay = (retryCount: number): number => {
@@ -77,6 +82,19 @@ const buildRequestUrl = (config: InternalHttpRequestConfig): string => {
 const isFormDataValue = (data: any): boolean =>
   typeof FormData !== "undefined" && data instanceof FormData;
 
+const noResponseError = (
+  cause: unknown,
+  code: string | undefined,
+  config: InternalHttpRequestConfig
+) =>
+  new HttpError(
+    (cause as Error)?.message || "Network Error",
+    code,
+    config,
+    undefined,
+    cause
+  );
+
 /** Default transport: executes the request with the global fetch. */
 const fetchAdapter: HttpAdapter = async (config) => {
   const method = (config.method ?? "get").toUpperCase();
@@ -107,11 +125,7 @@ const fetchAdapter: HttpAdapter = async (config) => {
   try {
     fetchResponse = await fetch(buildRequestUrl(config), { method, headers, body });
   } catch (cause) {
-    throw new HttpError(
-      (cause as Error)?.message || "Network Error",
-      "ERR_NETWORK",
-      config
-    );
+    throw noResponseError(cause, "ERR_NETWORK", config);
   }
 
   const responseHeaders: Record<string, string> = {};
@@ -120,7 +134,14 @@ const fetchAdapter: HttpAdapter = async (config) => {
   });
 
   const response: HttpResponse<string> = {
-    data: await fetchResponse.text(),
+    data: await fetchResponse.text().catch((cause) => {
+      // The status alone says that the API rejected the call, so the token
+      // can be renewed as after a complete answer.
+      if (REJECTED.has(fetchResponse.status)) return "";
+      // No code for a cut-off answer: callers see it as `statusText`, which
+      // has always been empty in this case.
+      throw noResponseError(cause, undefined, config);
+    }),
     status: fetchResponse.status,
     statusText: fetchResponse.statusText,
     headers: responseHeaders,
@@ -138,12 +159,13 @@ const fetchAdapter: HttpAdapter = async (config) => {
 };
 
 /**
- * axios-retry default semantics: retry network errors (no response, any
- * method) and 5xx responses on idempotent methods. 4xx never retries.
+ * Retries 5xx responses on idempotent methods, and failures without a response
+ * unless the request may have been processed (see retry-policy.ts). 4xx never
+ * retries.
  */
 const shouldRetry = (error: unknown, config: InternalHttpRequestConfig): boolean => {
   const response = (error as HttpError)?.response;
-  if (!response) return true;
+  if (!response) return maySendAgain(error, config);
   const method = (config.method ?? "get").toLowerCase();
   return (
     response.status >= 500 &&

@@ -270,6 +270,25 @@ const listings = await safeApiCall(() =>
 );
 ```
 
+### Failed token requests
+
+The SDK fetches and refreshes tokens on its own. If that fails, the call rejects with the status
+of the token request. `failedRequest` tells the two apart: `"token"` for the token endpoint,
+`"api"` for the call itself. Check it before you draw conclusions from a `404`:
+
+```typescript
+const userIsGone = (error: SharetribeApiError) =>
+  error.status === 404 && error.failedRequest === 'api';
+```
+
+### Broken connections
+
+After a network error the SDK repeats reading calls, token requests and `logout` up to three
+times. A writing call (`messages.send`, `transactions.initiate`, ...) is only repeated when the connection
+was never established. Otherwise it fails with a `SharetribeApiError` without `status` (or with a
+2xx `status`, if the answer was cut off): the API may have processed it, so check the current
+state before sending it again.
+
 ## Pagination
 
 ```typescript

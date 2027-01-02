@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.0 (2027-01-02)
 
 ### `failedRequest` tells a failed token request from a failed call
 
